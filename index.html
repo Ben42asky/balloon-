@@ -22,7 +22,9 @@
     height: 100%;
     overflow: hidden;
   }
-  canvas { display: block; cursor: crosshair; width: 100%; height: 100%; }
+  canvas { display: block; cursor: crosshair; width: 100%; height: 100%; position: relative; z-index: 1; }
+  .overlay { z-index: 10; pointer-events: auto; }
+  #hud { z-index: 5; }
 
   .overlay {
     position: absolute;
@@ -166,6 +168,24 @@
 <script>
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
+
+// ---- Clouds (background decoration, drift slowly, wrap around) ----
+// Declared up here because resizeCanvas() below calls initClouds()
+// immediately on page load, so 'clouds' must already exist by then.
+let clouds = [];
+function makeCloud() {
+  return {
+    x: Math.random() * (W + 200) - 100,
+    y: Math.random() * (H * 0.6),
+    scale: 0.6 + Math.random() * 0.9,
+    speed: 0.15 + Math.random() * 0.25,
+  };
+}
+function initClouds() {
+  clouds = [];
+  const count = Math.max(4, Math.floor(W / 220));
+  for (let i = 0; i < count; i++) clouds.push(makeCloud());
+}
 
 // W and H now track the real VISIBLE screen size (not the full page,
 // which on mobile can be taller than what you actually see behind the
@@ -339,21 +359,6 @@ function drawBalloon(b) {
   ctx.restore();
 }
 
-// ---- Clouds (background decoration, drift slowly, wrap around) ----
-let clouds = [];
-function makeCloud() {
-  return {
-    x: Math.random() * (W + 200) - 100,
-    y: Math.random() * (H * 0.6),
-    scale: 0.6 + Math.random() * 0.9,
-    speed: 0.15 + Math.random() * 0.25,
-  };
-}
-function initClouds() {
-  clouds = [];
-  const count = Math.max(4, Math.floor(W / 220));
-  for (let i = 0; i < count; i++) clouds.push(makeCloud());
-}
 function drawCloud(c) {
   ctx.save();
   ctx.translate(c.x, c.y);
