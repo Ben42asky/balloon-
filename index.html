@@ -117,6 +117,27 @@
     margin-bottom: 10px;
     min-height: 18px;
   }
+
+  .mode-toggle {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .mode-btn {
+    font-size: 15px;
+    padding: 10px 18px;
+    border-radius: 20px;
+    border: 2px solid rgba(255,255,255,0.4);
+    background: rgba(255,255,255,0.1);
+    color: white;
+    box-shadow: none;
+    cursor: pointer;
+  }
+  .mode-btn.active {
+    background: #4ECDC4;
+    border-color: #4ECDC4;
+    box-shadow: 0 4px 0 #2E8B84;
+  }
 </style>
 </head>
 <body>
@@ -130,6 +151,7 @@
       <div id="level-badge">Level 1</div>
     </div>
     <div id="lives">❤️❤️❤️</div>
+    <div id="timer-display" class="hidden">⏱ 60s</div>
   </div>
 
   <div id="intro-screen" class="overlay">
@@ -137,9 +159,13 @@
     <div id="high-score-badge">🏆 Best: <span id="high-score-value">0</span></div>
     <div class="instructions">
       <div>👆 Tap balloons before they float away</div>
-      <div>💣 Avoid the bombs — they cost a life</div>
+      <div>💣 Bombs are dangerous — dodge or pay for it</div>
       <div>⭐ Gold balloons are worth more</div>
-      <div>❤️ 3 lives. Don't let balloons escape!</div>
+      <div>⏳ Purple balloon = 3s slow-motion!</div>
+    </div>
+    <div class="mode-toggle">
+      <button id="mode-lives" class="mode-btn active">🎯 Classic (3 lives)</button>
+      <button id="mode-timed" class="mode-btn">⏱ Sprint (60s)</button>
     </div>
     <button id="play-btn">Play</button>
   </div>
@@ -272,18 +298,30 @@ function sfxLevelUp() {
 
 // ---- Game state ----
 let gameState = 'intro'; // 'intro' | 'countdown' | 'playing' | 'gameover'
+let gameMode = 'lives'; // 'lives' (classic 3-lives) | 'timed' (60s sprint)
+let selectedMode = 'lives'; // what's chosen on the intro screen before Play
 let score = 0;
 let lives = 3;
+let timeRemaining = 60; // seconds, only used in 'timed' mode
 let level = 1;
 let balloons = [];
 let spawnTimer = 0;
 let baseSpawnInterval = 70;
 let frame = 0;
 
+// Slow-motion power-up: while this is above 0, balloons move slower.
+// Counted down in real seconds (via performance.now), not frames,
+// so it stays accurate regardless of frame rate.
+let slowMoSecondsLeft = 0;
+let lastTimestamp = null;
+
 let poppedCount = 0, goldsHit = 0, bombsAvoided = 0, bombsHit = 0;
 
 const POINTS_PER_LEVEL = 10;
 const LEVEL_SPEED_MULT = 0.18; // each level adds this much to balloon speed
+const SLOWMO_DURATION = 3; // seconds
+const SLOWMO_FACTOR = 0.4; // balloons move at 40% speed during slow-mo
+const BOMB_TIME_PENALTY = 5; // seconds lost for popping a bomb in timed mode
 
 const COLORS = [
   { color: '#FF6B6B', points: 1, weight: 40 },
@@ -291,9 +329,10 @@ const COLORS = [
   { color: '#FFD93D', points: 5, weight: 15, gold: true },
 ];
 const BOMB = { color: '#2C2C2C', points: 0, weight: 12, bomb: true };
+const POWERUP = { color: '#9B59B6', points: 2, weight: 8, powerup: true };
 
 function pickBalloonType() {
-  const pool = [...COLORS, BOMB];
+  const pool = [...COLORS, BOMB, POWERUP];
   const total = pool.reduce((s, b) => s + b.weight, 0);
   let r = Math.random() * total;
   for (const b of pool) {
@@ -305,10 +344,24 @@ function pickBalloonType() {
 
 function spawnBalloon() {
   const type = pickBalloonType();
-  const radius = type.gold ? 26 : 32;
+  const radius = type.powerup ? 24 : (type.gold ? 26 : 32);
   const levelSpeedBonus = (level - 1) * LEVEL_SPEED_MULT;
+  const baseX = radius + Math.random() * (W - radius * 2);
+
+  // ~30% of balloons zigzag side to side instead of floating straight up.
+  // Powerups always float straight so they're easy to grab.
+  let zigzag = null;
+  if (!type.powerup && Math.random() < 0.3) {
+    zigzag = {
+      amplitude: 20 + Math.random() * 35,
+      freq: 0.02 + Math.random() * 0.02,
+      phase: Math.random() * Math.PI * 2,
+    };
+  }
+
   balloons.push({
-    x: radius + Math.random() * (W - radius * 2),
+    x: baseX,
+    baseX,
     y: H + radius,
     radius,
     speed: 1.5 + Math.random() * 1.5 + levelSpeedBonus,
@@ -316,6 +369,7 @@ function spawnBalloon() {
     scale: 1,
     popping: false,
     popTimer: 0,
+    zigzag,
   });
 }
 
@@ -354,6 +408,13 @@ function drawBalloon(b) {
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('★', 0, 4);
+    }
+    if (b.type.powerup) {
+      ctx.fillStyle = 'white';
+      ctx.font = '18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('⏳', 0, 2);
     }
   }
   ctx.restore();
@@ -414,9 +475,28 @@ function setLevel(newLevel) {
   }
 }
 
-function update() {
+function update(dt) {
   frame++;
   updateClouds();
+
+  // Timed mode: count down real seconds. Game ends at 0.
+  if (gameMode === 'timed') {
+    timeRemaining -= dt;
+    if (timeRemaining <= 0) {
+      timeRemaining = 0;
+      updateTimerDisplay();
+      triggerGameOver();
+      return;
+    }
+    updateTimerDisplay();
+  }
+
+  // Slow-mo power-up countdown (real seconds, not frames)
+  if (slowMoSecondsLeft > 0) {
+    slowMoSecondsLeft = Math.max(0, slowMoSecondsLeft - dt);
+  }
+  const speedMultiplier = slowMoSecondsLeft > 0 ? SLOWMO_FACTOR : 1;
+
   spawnTimer++;
   const currentInterval = Math.max(22, baseSpawnInterval - (level - 1) * 6);
   if (spawnTimer >= currentInterval) {
@@ -432,17 +512,25 @@ function update() {
       if (b.popTimer > 8) balloons.splice(i, 1);
       continue;
     }
-    b.y -= b.speed;
+    if (b.zigzag) {
+      const raw = b.baseX + Math.sin(frame * b.zigzag.freq + b.zigzag.phase) * b.zigzag.amplitude;
+      b.x = Math.max(b.radius, Math.min(W - b.radius, raw));
+    }
+    b.y -= b.speed * speedMultiplier;
     if (b.y < -b.radius * 2) {
       if (b.type.bomb) {
         bombsAvoided++;
-      } else {
+      } else if (b.type.powerup) {
+        // missed power-ups are neutral — no penalty
+      } else if (gameMode === 'lives') {
         lives--;
         updateLivesDisplay();
         sfxMiss();
+      } else {
+        sfxMiss(); // timed mode: just a sound cue, no penalty for a miss
       }
       balloons.splice(i, 1);
-      if (lives <= 0) { triggerGameOver(); return; }
+      if (gameMode === 'lives' && lives <= 0) { triggerGameOver(); return; }
     }
   }
 
@@ -471,6 +559,15 @@ function render() {
 
   balloons.forEach(drawBalloon);
 
+  if (slowMoSecondsLeft > 0) {
+    ctx.fillStyle = 'rgba(90, 90, 255, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🐌 SLOW-MO ' + slowMoSecondsLeft.toFixed(1) + 's', W / 2, 76);
+  }
+
   particles.forEach(p => {
     ctx.globalAlpha = Math.max(p.life / 24, 0);
     ctx.fillStyle = p.color;
@@ -490,19 +587,26 @@ function render() {
   });
 }
 
-function loop() {
-  updateClouds();
-  render();
+function loop(timestamp) {
+  if (lastTimestamp === null) lastTimestamp = timestamp;
+  const dt = (timestamp - lastTimestamp) / 1000; // seconds since last frame
+  lastTimestamp = timestamp;
+
   if (gameState === 'playing') {
-    update();
+    update(dt);
   } else {
-    render();
+    updateClouds();
   }
+  render();
   requestAnimationFrame(loop);
 }
 
 function updateLivesDisplay() {
   livesDisplay.textContent = '❤️'.repeat(Math.max(lives, 0)) + '🖤'.repeat(3 - Math.max(lives, 0));
+}
+
+function updateTimerDisplay() {
+  document.getElementById('timer-display').textContent = '⏱ ' + Math.ceil(timeRemaining) + 's';
 }
 
 canvas.addEventListener('click', (e) => {
@@ -518,15 +622,36 @@ canvas.addEventListener('click', (e) => {
     const dx = x - b.x, dy = y - b.y;
     if (Math.sqrt(dx * dx + dy * dy) < b.radius + 8) {
       if (b.type.bomb) {
-        lives--;
         bombsHit++;
-        updateLivesDisplay();
-        floatingTexts.push({ x: b.x, y: b.y, text: '💥 -1 life', color: '#FF4444', life: 30 });
+        // Vibration on bomb hit — supported on Android Chrome, not iOS Safari,
+        // so it's wrapped in a feature check rather than assumed to exist.
+        if (navigator.vibrate) navigator.vibrate(200);
         spawnParticles(b.x, b.y, '#2C2C2C', 14);
         shakeScreen();
         sfxBomb();
         balloons.splice(i, 1);
-        if (lives <= 0) { triggerGameOver(); return; }
+
+        if (gameMode === 'lives') {
+          lives--;
+          updateLivesDisplay();
+          floatingTexts.push({ x: b.x, y: b.y, text: '💥 -1 life', color: '#FF4444', life: 30 });
+          if (lives <= 0) { triggerGameOver(); return; }
+        } else {
+          timeRemaining = Math.max(0, timeRemaining - BOMB_TIME_PENALTY);
+          updateTimerDisplay();
+          floatingTexts.push({ x: b.x, y: b.y, text: '💥 -' + BOMB_TIME_PENALTY + 's', color: '#FF4444', life: 30 });
+          if (timeRemaining <= 0) { triggerGameOver(); return; }
+        }
+      } else if (b.type.powerup) {
+        score += b.type.points;
+        scoreDisplay.textContent = score;
+        slowMoSecondsLeft = SLOWMO_DURATION;
+        floatingTexts.push({ x: W / 2, y: H / 2 - 40, text: 'SLOW-MO!', color: '#C77DFF', life: 45, big: true });
+        spawnParticles(b.x, b.y, '#9B59B6', 10);
+        sfxPop(true);
+        b.popping = true;
+        b.popTimer = 0;
+        setLevel(Math.floor(score / POINTS_PER_LEVEL) + 1);
       } else {
         score += b.type.points;
         poppedCount++;
@@ -590,8 +715,11 @@ function startCountdown() {
 
 function startGame() {
   gameState = 'playing';
+  gameMode = selectedMode;
   score = 0;
   lives = 3;
+  timeRemaining = 60;
+  slowMoSecondsLeft = 0;
   level = 1;
   balloons = [];
   floatingTexts = [];
@@ -601,7 +729,19 @@ function startGame() {
   poppedCount = 0; goldsHit = 0; bombsAvoided = 0; bombsHit = 0;
   scoreDisplay.textContent = '0';
   levelBadge.textContent = 'Level 1';
-  updateLivesDisplay();
+
+  const livesEl = document.getElementById('lives');
+  const timerEl = document.getElementById('timer-display');
+  if (gameMode === 'timed') {
+    livesEl.classList.add('hidden');
+    timerEl.classList.remove('hidden');
+    updateTimerDisplay();
+  } else {
+    timerEl.classList.add('hidden');
+    livesEl.classList.remove('hidden');
+    updateLivesDisplay();
+  }
+
   countdownScreen.classList.add('hidden');
   hud.classList.remove('hidden');
 }
@@ -610,8 +750,23 @@ document.getElementById('play-btn').addEventListener('click', startCountdown);
 // Replay skips the intro/instructions screen entirely and goes straight to countdown
 document.getElementById('replay-btn').addEventListener('click', startCountdown);
 
+// Mode toggle buttons on the intro screen — clicking one selects it
+// and un-selects the other. This is a simple example of toggle-state UI.
+const modeLivesBtn = document.getElementById('mode-lives');
+const modeTimedBtn = document.getElementById('mode-timed');
+modeLivesBtn.addEventListener('click', () => {
+  selectedMode = 'lives';
+  modeLivesBtn.classList.add('active');
+  modeTimedBtn.classList.remove('active');
+});
+modeTimedBtn.addEventListener('click', () => {
+  selectedMode = 'timed';
+  modeTimedBtn.classList.add('active');
+  modeLivesBtn.classList.remove('active');
+});
+
 initClouds();
-loop();
+requestAnimationFrame(loop);
 </script>
 </body>
 </html>
