@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Balloon Pop</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Trebuchet MS', sans-serif;
+    background: linear-gradient(to bottom, #87CEEB, #E0F6FF);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    overflow: hidden;
+  }
+  #game-container {
+    position: relative;
+    width: 480px;
+    height: 720px;
+    background: linear-gradient(to bottom, #87CEEB, #cdeffd);
+    border-radius: 16px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+    overflow: hidden;
+  }
+  canvas { display: block; cursor: crosshair; }
+
+  .overlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    color: white;
+    background: rgba(20, 30, 60, 0.55);
+    padding: 30px;
+  }
+  .hidden { display: none; }
+
+  h1 { font-size: 42px; margin-bottom: 10px; text-shadow: 0 3px 6px rgba(0,0,0,0.4); }
+  p { font-size: 16px; line-height: 1.6; max-width: 340px; margin-bottom: 8px; }
+  .instructions { background: rgba(255,255,255,0.15); border-radius: 12px; padding: 16px 20px; margin: 16px 0; }
+  .instructions div { margin: 4px 0; }
+
+  #high-score-badge {
+    font-size: 16px;
+    background: rgba(255,255,255,0.2);
+    padding: 6px 16px;
+    border-radius: 20px;
+    margin-bottom: 14px;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: 20px;
+    font-weight: bold;
+    padding: 14px 40px;
+    border-radius: 30px;
+    border: none;
+    background: #FF6B6B;
+    color: white;
+    cursor: pointer;
+    box-shadow: 0 6px 0 #C0392B;
+    transition: transform 0.05s;
+  }
+  button:active { transform: translateY(4px); box-shadow: 0 2px 0 #C0392B; }
+
+  #countdown-num {
+    font-size: 130px;
+    font-weight: bold;
+    text-shadow: 0 6px 12px rgba(0,0,0,0.5);
+  }
+
+  #hud {
+    position: absolute;
+    top: 12px; left: 0; right: 0;
+    display: flex;
+    justify-content: space-between;
+    padding: 0 16px;
+    color: white;
+    font-size: 20px;
+    font-weight: bold;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.4);
+    pointer-events: none;
+  }
+  #lives { letter-spacing: 4px; }
+  #level-badge { font-size: 14px; opacity: 0.9; margin-top: 2px; }
+
+  .breakdown {
+    text-align: left;
+    background: rgba(255,255,255,0.15);
+    border-radius: 12px;
+    padding: 14px 24px;
+    margin: 14px 0;
+    font-size: 15px;
+  }
+  .breakdown div { margin: 4px 0; display: flex; justify-content: space-between; gap: 30px; }
+
+  #shake-target { position: absolute; top:0; left:0; right:0; bottom:0; }
+  @keyframes shake {
+    0%, 100% { transform: translate(0, 0); }
+    25% { transform: translate(-6px, 4px); }
+    50% { transform: translate(6px, -4px); }
+    75% { transform: translate(-4px, -6px); }
+  }
+  .shaking { animation: shake 0.25s linear; }
+
+  #new-high {
+    color: #FFD93D;
+    font-weight: bold;
+    font-size: 15px;
+    margin-top: -10px;
+    margin-bottom: 10px;
+    min-height: 18px;
+  }
+</style>
+</head>
+<body>
+<div id="game-container">
+  <div id="shake-target">
+  <canvas id="game-canvas" width="480" height="720"></canvas>
+
+  <div id="hud" class="hidden">
+    <div>
+      Score: <span id="score-display">0</span>
+      <div id="level-badge">Level 1</div>
+    </div>
+    <div id="lives">❤️❤️❤️</div>
+  </div>
+
+  <div id="intro-screen" class="overlay">
+    <h1>🎈 Balloon Pop</h1>
+    <div id="high-score-badge">🏆 Best: <span id="high-score-value">0</span></div>
+    <div class="instructions">
+      <div>👆 Tap balloons before they float away</div>
+      <div>💣 Avoid the bombs — they cost a life</div>
+      <div>⭐ Gold balloons are worth more</div>
+      <div>❤️ 3 lives. Don't let balloons escape!</div>
+    </div>
+    <button id="play-btn">Play</button>
+  </div>
+
+  <div id="countdown-screen" class="overlay hidden">
+    <div id="countdown-num">3</div>
+  </div>
+
+  <div id="gameover-screen" class="overlay hidden">
+    <h1>Game Over</h1>
+    <div id="new-high"></div>
+    <p>Final Score</p>
+    <div id="final-score" style="font-size:48px; font-weight:bold; margin-bottom:6px;">0</div>
+    <div class="breakdown">
+      <div><span>🎯 Balloons popped</span><span id="stat-popped">0</span></div>
+      <div><span>⭐ Golds hit</span><span id="stat-golds">0</span></div>
+      <div><span>💣 Bombs avoided</span><span id="stat-bombs-avoided">0</span></div>
+      <div><span>💥 Bombs hit</span><span id="stat-bombs-hit">0</span></div>
+      <div><span>📈 Level reached</span><span id="stat-level">1</span></div>
+    </div>
+    <button id="replay-btn">Play Again</button>
+  </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('game-canvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const introScreen = document.getElementById('intro-screen');
+const countdownScreen = document.getElementById('countdown-screen');
+const countdownNum = document.getElementById('countdown-num');
+const gameoverScreen = document.getElementById('gameover-screen');
+const finalScoreEl = document.getElementById('final-score');
+const hud = document.getElementById('hud');
+const scoreDisplay = document.getElementById('score-display');
+const livesDisplay = document.getElementById('lives');
+const levelBadge = document.getElementById('level-badge');
+const highScoreValue = document.getElementById('high-score-value');
+const newHighEl = document.getElementById('new-high');
+const shakeTarget = document.getElementById('shake-target');
+
+const statPopped = document.getElementById('stat-popped');
+const statGolds = document.getElementById('stat-golds');
+const statBombsAvoided = document.getElementById('stat-bombs-avoided');
+const statBombsHit = document.getElementById('stat-bombs-hit');
+const statLevel = document.getElementById('stat-level');
+
+// ---- High score lives in memory for this browser session ----
+let highScore = 0;
+
+// ---- Sound (tiny generated beeps, no audio files needed) ----
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+function beep({ freq = 440, duration = 0.1, type = 'sine', volume = 0.2, slideTo = null }) {
+  ensureAudio();
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, audioCtx.currentTime + duration);
+  gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + duration);
+}
+function sfxPop(gold) {
+  beep({ freq: gold ? 900 : 600, slideTo: gold ? 1400 : 900, duration: 0.12, type: 'triangle', volume: 0.18 });
+}
+function sfxBomb() {
+  beep({ freq: 180, slideTo: 40, duration: 0.35, type: 'sawtooth', volume: 0.25 });
+}
+function sfxMiss() {
+  beep({ freq: 300, slideTo: 150, duration: 0.15, type: 'sine', volume: 0.1 });
+}
+function sfxLevelUp() {
+  beep({ freq: 500, slideTo: 1000, duration: 0.25, type: 'square', volume: 0.15 });
+}
+
+// ---- Game state ----
+let gameState = 'intro'; // 'intro' | 'countdown' | 'playing' | 'gameover'
+let score = 0;
+let lives = 3;
+let level = 1;
+let balloons = [];
+let spawnTimer = 0;
+let baseSpawnInterval = 70;
+let frame = 0;
+
+let poppedCount = 0, goldsHit = 0, bombsAvoided = 0, bombsHit = 0;
+
+const POINTS_PER_LEVEL = 10;
+const LEVEL_SPEED_MULT = 0.18; // each level adds this much to balloon speed
+
+const COLORS = [
+  { color: '#FF6B6B', points: 1, weight: 40 },
+  { color: '#4ECDC4', points: 1, weight: 40 },
+  { color: '#FFD93D', points: 5, weight: 15, gold: true },
+];
+const BOMB = { color: '#2C2C2C', points: 0, weight: 12, bomb: true };
+
+function pickBalloonType() {
+  const pool = [...COLORS, BOMB];
+  const total = pool.reduce((s, b) => s + b.weight, 0);
+  let r = Math.random() * total;
+  for (const b of pool) {
+    if (r < b.weight) return b;
+    r -= b.weight;
+  }
+  return pool[0];
+}
+
+function spawnBalloon() {
+  const type = pickBalloonType();
+  const radius = type.gold ? 26 : 32;
+  const levelSpeedBonus = (level - 1) * LEVEL_SPEED_MULT;
+  balloons.push({
+    x: radius + Math.random() * (W - radius * 2),
+    y: H + radius,
+    radius,
+    speed: 1.5 + Math.random() * 1.5 + levelSpeedBonus,
+    type,
+    scale: 1,
+    popping: false,
+    popTimer: 0,
+  });
+}
+
+function drawBalloon(b) {
+  const wobble = Math.sin(frame / 10 + b.x) * 4;
+  ctx.save();
+  ctx.translate(b.x + wobble, b.y);
+  ctx.scale(b.scale, b.scale);
+
+  if (b.type.bomb) {
+    ctx.beginPath();
+    ctx.arc(0, 0, b.radius * 0.8, 0, Math.PI * 2);
+    ctx.fillStyle = '#2C2C2C';
+    ctx.fill();
+    ctx.fillStyle = '#FF6B6B';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('💣', 0, 2);
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(0, 0, b.radius, b.radius * 1.15, 0, 0, Math.PI * 2);
+    ctx.fillStyle = b.type.color;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(-b.radius * 0.3, -b.radius * 0.4, b.radius * 0.25, b.radius * 0.35, -0.4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+    ctx.beginPath();
+    ctx.moveTo(0, b.radius * 1.1);
+    ctx.lineTo(0, b.radius * 1.1 + 18);
+    ctx.stroke();
+    if (b.type.gold) {
+      ctx.fillStyle = 'white';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('★', 0, 4);
+    }
+  }
+  ctx.restore();
+}
+
+let floatingTexts = [];
+let particles = [];
+
+function spawnParticles(x, y, color, count = 10) {
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + Math.random() * 0.5;
+    const speed = 2 + Math.random() * 3;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 24,
+      color,
+    });
+  }
+}
+
+function shakeScreen() {
+  shakeTarget.classList.remove('shaking');
+  void shakeTarget.offsetWidth; // restart animation
+  shakeTarget.classList.add('shaking');
+}
+
+function setLevel(newLevel) {
+  if (newLevel > level) {
+    level = newLevel;
+    levelBadge.textContent = 'Level ' + level;
+    sfxLevelUp();
+    floatingTexts.push({ x: W / 2, y: H / 2, text: 'Level ' + level + '!', color: '#FFD93D', life: 45, big: true });
+  }
+}
+
+function update() {
+  frame++;
+  spawnTimer++;
+  const currentInterval = Math.max(22, baseSpawnInterval - (level - 1) * 6);
+  if (spawnTimer >= currentInterval) {
+    spawnTimer = 0;
+    spawnBalloon();
+  }
+
+  for (let i = balloons.length - 1; i >= 0; i--) {
+    const b = balloons[i];
+    if (b.popping) {
+      b.popTimer++;
+      b.scale = 1 + b.popTimer * 0.15;
+      if (b.popTimer > 8) balloons.splice(i, 1);
+      continue;
+    }
+    b.y -= b.speed;
+    if (b.y < -b.radius * 2) {
+      if (b.type.bomb) {
+        bombsAvoided++;
+      } else {
+        lives--;
+        updateLivesDisplay();
+        sfxMiss();
+      }
+      balloons.splice(i, 1);
+      if (lives <= 0) { triggerGameOver(); return; }
+    }
+  }
+
+  for (let i = floatingTexts.length - 1; i >= 0; i--) {
+    floatingTexts[i].y -= floatingTexts[i].big ? 0.3 : 1;
+    floatingTexts[i].life--;
+    if (floatingTexts[i].life <= 0) floatingTexts.splice(i, 1);
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy; p.vy += 0.15; p.life--;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#87CEEB');
+  grad.addColorStop(1, '#cdeffd');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  balloons.forEach(drawBalloon);
+
+  particles.forEach(p => {
+    ctx.globalAlpha = Math.max(p.life / 24, 0);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+
+  floatingTexts.forEach(t => {
+    ctx.globalAlpha = Math.max(t.life / (t.big ? 45 : 30), 0);
+    ctx.fillStyle = t.color;
+    ctx.font = t.big ? 'bold 40px sans-serif' : 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(t.text, t.x, t.y);
+    ctx.globalAlpha = 1;
+  });
+}
+
+function loop() {
+  if (gameState === 'playing') {
+    update();
+    render();
+  }
+  requestAnimationFrame(loop);
+}
+
+function updateLivesDisplay() {
+  livesDisplay.textContent = '❤️'.repeat(Math.max(lives, 0)) + '🖤'.repeat(3 - Math.max(lives, 0));
+}
+
+canvas.addEventListener('click', (e) => {
+  if (gameState !== 'playing') return;
+  ensureAudio();
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (W / rect.width);
+  const y = (e.clientY - rect.top) * (H / rect.height);
+
+  for (let i = balloons.length - 1; i >= 0; i--) {
+    const b = balloons[i];
+    if (b.popping) continue;
+    const dx = x - b.x, dy = y - b.y;
+    if (Math.sqrt(dx * dx + dy * dy) < b.radius + 8) {
+      if (b.type.bomb) {
+        lives--;
+        bombsHit++;
+        updateLivesDisplay();
+        floatingTexts.push({ x: b.x, y: b.y, text: '💥 -1 life', color: '#FF4444', life: 30 });
+        spawnParticles(b.x, b.y, '#2C2C2C', 14);
+        shakeScreen();
+        sfxBomb();
+        balloons.splice(i, 1);
+        if (lives <= 0) { triggerGameOver(); return; }
+      } else {
+        score += b.type.points;
+        poppedCount++;
+        if (b.type.gold) goldsHit++;
+        scoreDisplay.textContent = score;
+        floatingTexts.push({ x: b.x, y: b.y, text: '+' + b.type.points, color: 'white', life: 30 });
+        spawnParticles(b.x, b.y, b.type.color, 8);
+        sfxPop(b.type.gold);
+        b.popping = true;
+        b.popTimer = 0;
+        setLevel(Math.floor(score / POINTS_PER_LEVEL) + 1);
+      }
+      break;
+    }
+  }
+});
+
+function triggerGameOver() {
+  gameState = 'gameover';
+  hud.classList.add('hidden');
+  finalScoreEl.textContent = score;
+
+  statPopped.textContent = poppedCount;
+  statGolds.textContent = goldsHit;
+  statBombsAvoided.textContent = bombsAvoided;
+  statBombsHit.textContent = bombsHit;
+  statLevel.textContent = level;
+
+  if (score > highScore) {
+    highScore = score;
+    highScoreValue.textContent = highScore;
+    newHighEl.textContent = '🎉 New Best Score!';
+  } else {
+    newHighEl.textContent = '';
+  }
+
+  gameoverScreen.classList.remove('hidden');
+}
+
+function startCountdown() {
+  ensureAudio();
+  gameState = 'countdown';
+  introScreen.classList.add('hidden');
+  gameoverScreen.classList.add('hidden');
+  countdownScreen.classList.remove('hidden');
+
+  let count = 3;
+  countdownNum.textContent = count;
+  const timer = setInterval(() => {
+    count--;
+    if (count > 0) {
+      countdownNum.textContent = count;
+    } else if (count === 0) {
+      countdownNum.textContent = 'Go!';
+    } else {
+      clearInterval(timer);
+      startGame();
+    }
+  }, 800);
+}
+
+function startGame() {
+  gameState = 'playing';
+  score = 0;
+  lives = 3;
+  level = 1;
+  balloons = [];
+  floatingTexts = [];
+  particles = [];
+  spawnTimer = 0;
+  frame = 0;
+  poppedCount = 0; goldsHit = 0; bombsAvoided = 0; bombsHit = 0;
+  scoreDisplay.textContent = '0';
+  levelBadge.textContent = 'Level 1';
+  updateLivesDisplay();
+  countdownScreen.classList.add('hidden');
+  hud.classList.remove('hidden');
+}
+
+document.getElementById('play-btn').addEventListener('click', startCountdown);
+// Replay skips the intro/instructions screen entirely and goes straight to countdown
+document.getElementById('replay-btn').addEventListener('click', startCountdown);
+
+loop();
+</script>
+</body>
+</html>
