@@ -12,11 +12,14 @@
     overflow: hidden;
     font-family: 'Trebuchet MS', sans-serif;
     background: #87CEEB;
+    position: fixed;
+    inset: 0;
   }
   #game-container {
-    position: relative;
-    width: 100vw;
-    height: 100vh;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     overflow: hidden;
   }
   canvas { display: block; cursor: crosshair; width: 100%; height: 100%; }
@@ -164,19 +167,34 @@
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
 
-// W and H now track the real screen size, and update on resize/rotate
+// W and H now track the real VISIBLE screen size (not the full page,
+// which on mobile can be taller than what you actually see behind the
+// address bar). visualViewport is the accurate source when available.
 let W = 0, H = 0;
+function getViewportSize() {
+  if (window.visualViewport) {
+    return { w: window.visualViewport.width, h: window.visualViewport.height };
+  }
+  return { w: window.innerWidth, h: window.innerHeight };
+}
 function resizeCanvas() {
   const dpr = window.devicePixelRatio || 1;
-  W = window.innerWidth;
-  H = window.innerHeight;
+  const { w, h } = getViewportSize();
+  W = w;
+  H = h;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
   canvas.width = W * dpr;
   canvas.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  initClouds();
 }
 resizeCanvas();
 window.addEventListener('resize', resizeCanvas);
 window.addEventListener('orientationchange', resizeCanvas);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', resizeCanvas);
+}
 
 const introScreen = document.getElementById('intro-screen');
 const countdownScreen = document.getElementById('countdown-screen');
