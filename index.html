@@ -2,28 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Balloon Pop</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: 'Trebuchet MS', sans-serif;
-    background: linear-gradient(to bottom, #87CEEB, #E0F6FF);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    height: 100vh;
+  html, body {
+    width: 100%;
+    height: 100%;
     overflow: hidden;
+    font-family: 'Trebuchet MS', sans-serif;
+    background: #87CEEB;
   }
   #game-container {
     position: relative;
-    width: 480px;
-    height: 720px;
-    background: linear-gradient(to bottom, #87CEEB, #cdeffd);
-    border-radius: 16px;
-    box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+    width: 100vw;
+    height: 100vh;
     overflow: hidden;
   }
-  canvas { display: block; cursor: crosshair; }
+  canvas { display: block; cursor: crosshair; width: 100%; height: 100%; }
 
   .overlay {
     position: absolute;
@@ -39,9 +35,9 @@
   }
   .hidden { display: none; }
 
-  h1 { font-size: 42px; margin-bottom: 10px; text-shadow: 0 3px 6px rgba(0,0,0,0.4); }
+  h1 { font-size: clamp(32px, 8vw, 48px); margin-bottom: 10px; text-shadow: 0 3px 6px rgba(0,0,0,0.4); }
   p { font-size: 16px; line-height: 1.6; max-width: 340px; margin-bottom: 8px; }
-  .instructions { background: rgba(255,255,255,0.15); border-radius: 12px; padding: 16px 20px; margin: 16px 0; }
+  .instructions { background: rgba(255,255,255,0.15); border-radius: 12px; padding: 16px 20px; margin: 16px 0; max-width: 360px; }
   .instructions div { margin: 4px 0; }
 
   #high-score-badge {
@@ -68,7 +64,7 @@
   button:active { transform: translateY(4px); box-shadow: 0 2px 0 #C0392B; }
 
   #countdown-num {
-    font-size: 130px;
+    font-size: clamp(90px, 25vw, 130px);
     font-weight: bold;
     text-shadow: 0 6px 12px rgba(0,0,0,0.5);
   }
@@ -78,7 +74,7 @@
     top: 12px; left: 0; right: 0;
     display: flex;
     justify-content: space-between;
-    padding: 0 16px;
+    padding: 0 20px;
     color: white;
     font-size: 20px;
     font-weight: bold;
@@ -95,6 +91,7 @@
     padding: 14px 24px;
     margin: 14px 0;
     font-size: 15px;
+    width: min(320px, 80vw);
   }
   .breakdown div { margin: 4px 0; display: flex; justify-content: space-between; gap: 30px; }
 
@@ -120,7 +117,7 @@
 <body>
 <div id="game-container">
   <div id="shake-target">
-  <canvas id="game-canvas" width="480" height="720"></canvas>
+  <canvas id="game-canvas"></canvas>
 
   <div id="hud" class="hidden">
     <div>
@@ -166,7 +163,20 @@
 <script>
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
-const W = canvas.width, H = canvas.height;
+
+// W and H now track the real screen size, and update on resize/rotate
+let W = 0, H = 0;
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+window.addEventListener('orientationchange', resizeCanvas);
 
 const introScreen = document.getElementById('intro-screen');
 const countdownScreen = document.getElementById('countdown-screen');
@@ -311,6 +321,44 @@ function drawBalloon(b) {
   ctx.restore();
 }
 
+// ---- Clouds (background decoration, drift slowly, wrap around) ----
+let clouds = [];
+function makeCloud() {
+  return {
+    x: Math.random() * (W + 200) - 100,
+    y: Math.random() * (H * 0.6),
+    scale: 0.6 + Math.random() * 0.9,
+    speed: 0.15 + Math.random() * 0.25,
+  };
+}
+function initClouds() {
+  clouds = [];
+  const count = Math.max(4, Math.floor(W / 220));
+  for (let i = 0; i < count; i++) clouds.push(makeCloud());
+}
+function drawCloud(c) {
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  ctx.scale(c.scale, c.scale);
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 35, 22, 0, 0, Math.PI * 2);
+  ctx.ellipse(30, -10, 26, 20, 0, 0, Math.PI * 2);
+  ctx.ellipse(-30, -6, 24, 18, 0, 0, Math.PI * 2);
+  ctx.ellipse(10, -20, 22, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+function updateClouds() {
+  clouds.forEach(c => {
+    c.x += c.speed;
+    if (c.x - 100 * c.scale > W) {
+      c.x = -100 * c.scale;
+      c.y = Math.random() * (H * 0.6);
+    }
+  });
+}
+
 let floatingTexts = [];
 let particles = [];
 
@@ -345,6 +393,7 @@ function setLevel(newLevel) {
 
 function update() {
   frame++;
+  updateClouds();
   spawnTimer++;
   const currentInterval = Math.max(22, baseSpawnInterval - (level - 1) * 6);
   if (spawnTimer >= currentInterval) {
@@ -395,6 +444,8 @@ function render() {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
+  clouds.forEach(drawCloud);
+
   balloons.forEach(drawBalloon);
 
   particles.forEach(p => {
@@ -417,8 +468,11 @@ function render() {
 }
 
 function loop() {
+  updateClouds();
+  render();
   if (gameState === 'playing') {
     update();
+  } else {
     render();
   }
   requestAnimationFrame(loop);
@@ -533,6 +587,7 @@ document.getElementById('play-btn').addEventListener('click', startCountdown);
 // Replay skips the intro/instructions screen entirely and goes straight to countdown
 document.getElementById('replay-btn').addEventListener('click', startCountdown);
 
+initClouds();
 loop();
 </script>
 </body>
